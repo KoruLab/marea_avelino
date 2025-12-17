@@ -86,9 +86,13 @@ if m_hoy:
     all_pts = sorted(all_pts, key=lambda x: x["dt"])
 
     # --- LÓGICA DE ESTADO ACTUAL ---
-    hora_comparar = datetime.now()
+    # Forzamos la hora UTC y le sumamos el desfase de España
+    hora_utc = datetime.utcnow() 
+    desfase_actual = obtener_desfase_espana(hora_utc)
+    hora_comparar = hora_utc + timedelta(hours=desfase_actual)
+
     if not ajuste_local:
-         hora_comparar -= timedelta(hours=obtener_desfase_espana(fecha_sel))
+         hora_comparar -= timedelta(hours=desfase_actual)
 
     antes = [p for p in all_pts if p["dt"] <= hora_comparar]
     despues = [p for p in all_pts if p["dt"] > hora_comparar]
