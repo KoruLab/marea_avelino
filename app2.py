@@ -2,6 +2,7 @@ import streamlit as st
 import requests
 import pandas as pd
 import numpy as np
+import plotly as go
 from datetime import datetime, timedelta
 
 # --- CONFIGURACIÓN DE PÁGINA ---
@@ -126,52 +127,68 @@ if m_hoy:
     st.table(df_tabla)
 
     # --- GRÁFICA CON BARRA DE "AHORA" ---
-    t_inicio_g = datetime(fecha_sel.year, fecha_sel.month, fecha_sel.day, 0, 0) + timedelta(hours=desfase) - timedelta(hours=6)
-    t_fin_g = datetime(fecha_sel.year, fecha_sel.month, fecha_sel.day, 23, 59) + timedelta(hours=desfase) + timedelta(hours=6)
-    
-    timeline = [t_inicio_g + timedelta(minutes=10*i) for i in range(int((t_fin_g - t_inicio_g).total_seconds()/60/10) + 1)]
-    curva = []
-    ahora_bar = []
-    
-    # Altura máxima para la barra (un poco más de la pleamar más alta)
-    max_alt = max([p["alt"] for p in all_pts]) + 0.5
+# --- GRÁFICA MEJORADA CON PLOTLY ---
+    import plotly.graph_objects as go
 
-    for t in timeline:
-        # Curva de marea
+    t_inicio_g = datetime(fecha_sel.year, fecha_sel.month, fecha_sel.day, 0, 0) + timedelta(hours=desfase)
+    t_fin_g = datetime(fecha_sel.year, fecha_sel.month, fecha_sel.day, 23, 59) + timedelta(hours=desfase)
+    
+    # Generar curva suave (un punto cada 5 min para que sea fluida)
+    timeline_fina = [t_inicio_g + timedelta(minutes=5*i) for i in range(int((t_fin_g - t_inicio_g).total_seconds()/60/5) + 1)]
+    curva_fina = []
+
+    for t in timeline_fina:
         a, d = [p for p in all_pts if p["dt"] <= t], [p for p in all_pts if p["dt"] > t]
         if a and d:
             p1, p2 = a[-1], d[0]
             dur = (p2["dt"] - p1["dt"]).total_seconds()
             prog = (t - p1["dt"]).total_seconds()
             v = (p1["alt"] + p2["alt"]) / 2 + (p1["alt"] - p2["alt"]) / 2 * np.cos(np.pi * prog / dur)
-            curva.append(v)
-        else: 
-            curva.append(None)
-        
-        # Barra del momento actual (si la fecha es hoy)
-        if fecha_sel == datetime.now().date():
-            # Si 't' es el punto más cercano al 'ahora' (margen de 5 min)
-            if abs((t - hora_comparar).total_seconds()) < 300: # 300 seg = 5 min
-                ahora_bar.append(max_alt)
-            else:
-                ahora_bar.append(0)
+            curva_fina.append(v)
         else:
-            ahora_bar.append(0)
+            curva_fina.append(None)
 
-    # Preparamos los datos
-    chart_data = pd.DataFrame({
-        "Tiempo": timeline, 
-        "Marea": curva,
-        "Ahora": ahora_bar
-    }).dropna(subset=["Marea"]).set_index("Tiempo")
-    
+    # Crear la figura
+    fig = go.Figure()
 
-    # Si es hoy, mostramos la barra en una gráfica de líneas superpuesta o mensaje
+    # Añadir la curva de la marea
+    fig.add_trace(go.Scatter(
+        x=timeline_fina, 
+        y=curva_fina, 
+        mode='lines', 
+        name='Marea',
+        line=dict(color='#1f77b4', width=3),
+        fill='tozeroy', # Rellena debajo de la curva
+        fillcolor='rgba(31, 119, 180, 0.1)'
+    ))
+
+    # Añadir los puntos de pleamar/bajamar
+    fig.add_trace(go.Scatter(
+        x=[p["dt"] for p in pts_hoy],
+        y=[p["alt"] for p in pts_hoy],
+        mode='markers+text',
+        name='Hitos',
+        text=[f"{p['alt']}m" for p in pts_hoy],
+        textposition="top center",
+        marker=dict(color='#1f77b4', size=10)
+    ))
+
+    # Si es hoy, añadir línea vertical de "AHORA"
     if fecha_sel == datetime.now().date():
-        st.write(f"📍 La marea a las {hora_comparar.strftime('%H:%M')}")
-        # Para que se vea la barra vertical sobre la curva, usamos line_chart con ambas columnas
-        # El color de 'Ahora' será distinto (usualmente Streamlit asigna colores automáticos)
-        st.line_chart(chart_data, color=["#1f77b4", "#ff4b4b"]) # Azul para marea, Rojo para "Ahora"
+        fig.add_vline(x=hora_comparar, line_width=3, line_dash="dash", line_color="red")
+        fig.add_annotation(x=hora_comparar, y=max(curva_fina or [1]), text="AHORA", showarrow=False, font=dict(color="red"))
+
+    fig.update_layout(
+        title="Evolución de la marea",
+        xaxis_title="Hora",
+        yaxis_title="Altura (m)",
+        hovermode="x unified",
+        showlegend=False,
+        height=400,
+        margin=dict(l=20, r=20, t=40, b=20)
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
 
 else:
     st.error("No hay datos disponibles para esta seleccion.")
